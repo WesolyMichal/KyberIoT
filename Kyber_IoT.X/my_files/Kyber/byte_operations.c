@@ -146,3 +146,25 @@ uint8_t SamplePolyCBD(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteC
     return fError;
 }
 
+uint16_t mod2d(uint16_t byte_in, uint8_t d){
+    uint16_t mask = (1<<d) - 1;
+    return (byte_in & mask);
+}
+
+void CompressPoly(PolyBlock* InOutPoly, uint8_t d){
+    int16_t WorkingCoeff;
+    for(uint16_t i = 0; i<256; i++){
+        WorkingCoeff = InOutPoly->coeffs[i];
+        WorkingCoeff = (1<<d) * WorkingCoeff / KyberQ;
+        InOutPoly->coeffs[i] = mod2d(WorkingCoeff, d);
+    }    
+}
+
+void DecompressPoly(PolyBlock* InOutPoly, uint8_t d){
+    int16_t WorkingCoeff;
+    for(uint16_t i = 0; i<256; i++){
+        WorkingCoeff = InOutPoly->coeffs[i];
+        WorkingCoeff = (KyberQ * WorkingCoeff) >> d;
+        InOutPoly->coeffs[i] = modQ(WorkingCoeff);
+    }    
+}
