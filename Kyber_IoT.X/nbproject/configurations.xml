@@ -210,6 +210,7 @@
           <itemPath>my_files/Kyber/NTT.h</itemPath>
           <itemPath>my_files/Kyber/SHA3.h</itemPath>
           <itemPath>my_files/Kyber/tests.h</itemPath>
+          <itemPath>my_files/Kyber/k_pke.h</itemPath>
         </logicalFolder>
         <itemPath>my_files/oled.h</itemPath>
         <itemPath>my_files/sh1106.h</itemPath>
@@ -432,11 +433,11 @@
       <logicalFolder name="my_files" displayName="my_files" projectFiles="true">
         <logicalFolder name="Kyber" displayName="Kyber" projectFiles="true">
           <itemPath>my_files/Kyber/byte_operations.c</itemPath>
-          <itemPath>my_files/Kyber/ml_kem.c</itemPath>
           <itemPath>my_files/Kyber/ml_kem_const.c</itemPath>
           <itemPath>my_files/Kyber/NTT.c</itemPath>
           <itemPath>my_files/Kyber/SHA3.c</itemPath>
           <itemPath>my_files/Kyber/tests.c</itemPath>
+          <itemPath>my_files/Kyber/k_pke.c</itemPath>
         </logicalFolder>
         <itemPath>my_files/oled.c</itemPath>
         <itemPath>my_files/sh1106.c</itemPath>
@@ -1836,7 +1837,7 @@
         <C30Global>
         </C30Global>
       </item>
-      <item path="my_files/Kyber/kyber_pkg.h" ex="true" overriding="false">
+      <item path="my_files/Kyber/k_pke.c" ex="false" overriding="false">
         <C30>
         </C30>
         <C30-AR>
@@ -1850,7 +1851,7 @@
         <C30Global>
         </C30Global>
       </item>
-      <item path="my_files/Kyber/ml_kem.c" ex="false" overriding="false">
+      <item path="my_files/Kyber/kyber_pkg.h" ex="true" overriding="false">
         <C30>
         </C30>
         <C30-AR>

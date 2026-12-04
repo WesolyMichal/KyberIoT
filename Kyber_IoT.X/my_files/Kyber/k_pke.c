@@ -1,4 +1,4 @@
-#include "ml_kem.h"
+#include "k_pke.h"
 
 #include "NTT.h"
 #include "SHA3.h"
@@ -13,6 +13,7 @@ uint8_t Dv = KyberDv;
 void SampleNTT(SpongeState* ctx, PolyBlock* OutputPoly, uint8_t* input_bytes/*[34]*/){
    SHAKE128_Init(ctx, 168, 0x1F);
    SHAKE128_Absorb(ctx, input_bytes, 34);
+   SHAKE128_PadAbsorb(ctx);
    uint16_t j = 0;
    uint16_t d1, d2;
    uint8_t C[3];
@@ -31,9 +32,8 @@ void SampleNTT(SpongeState* ctx, PolyBlock* OutputPoly, uint8_t* input_bytes/*[3
    }
 }
 
-void KPKE_KeyGen(SpongeState* ctx, 
-                 uint8_t* WorkingBytes /*[64*3] - KyberEta1*/, 
-                 PolyBlock* Polynomials, 
+void KPKE_KeyGen(SpongeState* ctx,
+                 PolyBlock* Polynomials,
                  uint8_t* randomness, 
                  uint8_t* enc_key_out/*[384*2+32]*/, 
                  uint8_t* dec_key_out/*[384*2]*/
@@ -41,14 +41,14 @@ void KPKE_KeyGen(SpongeState* ctx,
     uint8_t rho_ji[34];
     uint8_t sigma[32];
     
-
-    uint8_t eta = KyberEta1;
     uint8_t N = 0;
     
     PolyBlock* WorkingPoly1 = &Polynomials[0];
     PolyBlock* WorkingPoly2 = &Polynomials[1]; 
     PolyBlock* s = &Polynomials[2];
     PolyBlock* e_t = &Polynomials[k+2];
+    
+    uint8_t* WorkingBytes = (uint8_t*)WorkingPoly1/*max 1024 bajty*/;
     
     //Hashowanie G
     SHAKE128_Init(ctx, 72, 0x06);
@@ -59,15 +59,15 @@ void KPKE_KeyGen(SpongeState* ctx,
     SHAKE128_Squeeze(ctx, sigma, 32);
     
     for(uint8_t i = 0; i<k; i++){
-        PRF_ETA(ctx, WorkingBytes, eta, sigma, N);
-        SamplePolyCBD(&s[i], WorkingBytes, 64*3, eta);
-        
+        PRF_ETA(ctx, WorkingBytes, eta1, sigma, N);
+        SamplePolyCBD(&s[i], WorkingBytes, 64*3, eta1);
+        NTT_TRA(&s[i]);
         N++;
     }
     
     for(uint8_t i = 0; i<k; i++){
-        PRF_ETA(ctx, WorkingBytes, eta, sigma, N);
-        SamplePolyCBD(&e_t[i], WorkingBytes, 64*3, eta);
+        PRF_ETA(ctx, WorkingBytes, eta1, sigma, N);
+        SamplePolyCBD(&e_t[i], WorkingBytes, 64*eta1, eta1);
         NTT_TRA(&e_t[i]);
         N++;
     }
@@ -77,7 +77,6 @@ void KPKE_KeyGen(SpongeState* ctx,
             rho_ji[32] = j;
             rho_ji[33] = i;
             SampleNTT(ctx, WorkingPoly1, rho_ji);
-            //Only for k = 2
             MultiplyNTT(WorkingPoly1, &s[i], WorkingPoly2);
             AddNTT(&e_t[j], WorkingPoly2, &e_t[j]);
         }
@@ -85,6 +84,7 @@ void KPKE_KeyGen(SpongeState* ctx,
     
     for(uint8_t i = 0; i<k; i++){
         ByteEncode(&e_t[i], &enc_key_out[384*i], 384, 12);
+        
         ByteEncode(&s[i], &dec_key_out[384*i], 384, 12);
     }
     
@@ -94,7 +94,6 @@ void KPKE_KeyGen(SpongeState* ctx,
 }
 
 void KPKE_Encrypt(SpongeState* ctx,
-                  uint8_t* WorkingBytes /*[64*3]*/,
                   PolyBlock* Polynomials/*[6]*/,
                
                   uint8_t* enc_key_in/*[384*2+32]*/,
@@ -109,6 +108,8 @@ void KPKE_Encrypt(SpongeState* ctx,
     PolyBlock* WorkingPoly = &Polynomials[0];
     PolyBlock* e12_u = &Polynomials[2];
     PolyBlock* y = &Polynomials[2+k];
+    
+    uint8_t* WorkingBytes = (uint8_t*)WorkingPoly /*max 1024 bajty*/;
     
     for(uint8_t i = 0; i<k; i++){
         PRF_ETA(ctx, WorkingBytes, eta1, randomness, N);
@@ -129,10 +130,9 @@ void KPKE_Encrypt(SpongeState* ctx,
     
     for(uint8_t i = 0; i<k; i++){
         for(uint8_t j = 0; j<k; j++){
-            rho_ji[32] = j;
-            rho_ji[33] = i;
+            rho_ji[32] = i;
+            rho_ji[33] = j;
             SampleNTT(ctx, &WorkingPoly[0], rho_ji);
-            //Only for k = 2
             MultiplyNTT(&WorkingPoly[0], &y[i], &WorkingPoly[1]);
             NTT_INV(&WorkingPoly[1]);
             AddNTT(&e12_u[j], &WorkingPoly[1], &e12_u[j]);
@@ -153,7 +153,7 @@ void KPKE_Encrypt(SpongeState* ctx,
     AddNTT(&e12_u[0], &e12_u[1], &e12_u[0]);
     
     for(uint8_t i = 0; i<k; i++){
-        ByteDecode(&WorkingPoly[0], &enc_key_in[384*k], 384, 12);
+        ByteDecode(&WorkingPoly[0], &enc_key_in[384*i], 384, 12);
         MultiplyNTT(&WorkingPoly[0], &y[i], &WorkingPoly[1]);
         NTT_INV(&WorkingPoly[1]);
         AddNTT(&e12_u[0], &WorkingPoly[1], &e12_u[0]);

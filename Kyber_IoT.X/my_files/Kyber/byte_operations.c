@@ -152,19 +152,19 @@ uint16_t mod2d(uint16_t byte_in, uint8_t d){
 }
 
 void CompressPoly(PolyBlock* InOutPoly, uint8_t d){
-    int16_t WorkingCoeff;
+    int32_t WorkingCoeff;
     for(uint16_t i = 0; i<256; i++){
-        WorkingCoeff = InOutPoly->coeffs[i];
-        WorkingCoeff = (1<<d) * WorkingCoeff / KyberQ;
+        WorkingCoeff = (uint16_t)InOutPoly->coeffs[i];
+        WorkingCoeff = ((WorkingCoeff << d) * KyberQ / 2)  / KyberQ;
         InOutPoly->coeffs[i] = mod2d(WorkingCoeff, d);
     }    
 }
 
 void DecompressPoly(PolyBlock* InOutPoly, uint8_t d){
-    int16_t WorkingCoeff;
+    int32_t WorkingCoeff;
     for(uint16_t i = 0; i<256; i++){
-        WorkingCoeff = InOutPoly->coeffs[i];
-        WorkingCoeff = (KyberQ * WorkingCoeff) >> d;
-        InOutPoly->coeffs[i] = modQ(WorkingCoeff);
+        WorkingCoeff = (uint16_t)InOutPoly->coeffs[i];
+        WorkingCoeff = (KyberQ * WorkingCoeff + (1 << (d-1))) >> d;
+        InOutPoly->coeffs[i] = WorkingCoeff;
     }    
 }

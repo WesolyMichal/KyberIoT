@@ -7,8 +7,15 @@
 
 #include "mcc_generated_files/system.h"
 #include "my_files/sh1106.h"
-//#include "my_files/Kyber/tests.h"
-#include "my_files/Kyber/SHA3.h"
+#include "my_files/Kyber/k_pke.h"
+
+PolyBlock WorkingPolynomials[6];
+SpongeState SHA_context;
+uint8_t randomness[32];
+uint8_t enc_key[384*2+32];
+uint8_t dec_key[384*2];
+uint8_t message[32];
+uint8_t ciphertext[32*(10*2+4)];
 
 int main(void) {
     
@@ -18,28 +25,38 @@ int main(void) {
 //        
 //    SH1106_DrawString(0, 0, "Hello World!", SH1106_WHITE, 1);
 //    SH1106_Update();  
-//    
-////    char result[32];
-////    
-////    Test_ByteEncDec(result);
-////    SH1106_DrawString(0, 8, result, SH1106_WHITE, 1);
-////    SH1106_Update();
-////    
-////    Test_PolyInv(result);
-////    SH1106_DrawString(0, 16, result, SH1106_WHITE, 1);
-////    SH1106_Update();
-////    
-////    Test_SimplePolyMul(10, result);
-////    SH1106_DrawString(0, 24, result, SH1106_WHITE, 1);
-////    SH1106_Update();
-    
-    SpongeState ctx;
-    
-    uint8_t output_bytes[32];
-    
-    Kyber_J(&ctx, output_bytes, "", 0);
+//
+    for(uint8_t i = 0; i<32; i++){
+        randomness[i] = i + 1;
+        message[i] = 69;
+    }
     
     asm("nop");
+    
+    KPKE_KeyGen(&SHA_context,
+                WorkingPolynomials,
+                randomness,
+                enc_key,
+                dec_key);
+    
+    asm("nop");
+    
+    KPKE_Encrypt(&SHA_context,
+                 WorkingPolynomials,
+                 enc_key,
+                 message,
+                 randomness,
+                 ciphertext);
+    
+    asm("nop");
+    
+    KPKE_Decrypt(dec_key,
+                 ciphertext,
+                 message,
+                 WorkingPolynomials);
+    
+    asm("nop");
+
     while (1) {
         
     }
