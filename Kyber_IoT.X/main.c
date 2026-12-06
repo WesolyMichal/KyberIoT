@@ -14,8 +14,7 @@ SpongeState SHA_context;
 uint8_t randomness[32];
 uint8_t enc_key[384*2+32];
 uint8_t dec_key[384*2];
-uint8_t message_in[32];
-uint8_t message_out[32];
+uint8_t message[32];
 uint8_t ciphertext[32*(10*2+4)];
 
 int main(void) {
@@ -28,8 +27,8 @@ int main(void) {
 //    SH1106_Update();  
 //
     for(uint8_t i = 0; i<32; i++){
-        randomness[i] = i + 1;
-        message_in[i] = 69;
+        randomness[i] = 255 - i;
+        message[i] = i;
     }
     
     asm("nop");
@@ -45,7 +44,7 @@ int main(void) {
     KPKE_Encrypt(&SHA_context,
                  WorkingPolynomials,
                  enc_key,
-                 message_in,
+                 message,
                  randomness,
                  ciphertext);
     
@@ -53,7 +52,7 @@ int main(void) {
     
     KPKE_Decrypt(dec_key,
                  ciphertext,
-                 message_out,
+                 message,
                  WorkingPolynomials);
     
     asm("nop");
