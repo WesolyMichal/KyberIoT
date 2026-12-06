@@ -106,11 +106,11 @@ uint8_t ByteDecode(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteCoun
     B2b(WorkingBitsWords, BitCount, InputBytes, ByteCount); 
 
     if((dBits <= 12) && (ByteCount * 8 == dBits * 256)){
-        modulo = (dBits == 12) ? 3329 : (1 << dBits);
+        modulo = (dBits == 12) ? 3329 : (int32_t)(1UL << dBits);
         for(uint16_t i = 0; i < 256; i++){
             int64_t WorkingCoeff = 0; 
             for(uint32_t j = 0; j < dBits; j++){
-                WorkingCoeff += (GetBit(WorkingBitsWords, BitCount, (i * dBits + j)) ? 1 : 0) * (int64_t)(1 << j);
+                WorkingCoeff += (GetBit(WorkingBitsWords, BitCount, (i * dBits + j)) ? 1 : 0) * (int64_t)(1UL << j);
             }
             OutputPoly->coeffs[i] = WorkingCoeff % modulo;
         }
@@ -129,11 +129,12 @@ uint8_t SamplePolyCBD(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteC
     
     uint32_t WorkingBitsWords[WordCount];
     
-    int32_t x, y;
+    int32_t x = 0;
+    int32_t y = 0;
     if(ByteCount == 64 * InputEta){
         B2b(WorkingBitsWords, BitCount, InputBytes, ByteCount);
         for(uint16_t i = 0; i < 256; i++){
-            for(uint16_t j = 0; j < 256; j++){
+            for(uint16_t j = 0; j < InputEta; j++){
                 x += GetBit(WorkingBitsWords, BitCount, (2*i*InputEta + j));
                 y += GetBit(WorkingBitsWords, BitCount, (2*i*InputEta + InputEta + j));
             }
@@ -147,7 +148,7 @@ uint8_t SamplePolyCBD(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteC
 }
 
 uint16_t mod2d(uint16_t byte_in, uint8_t d){
-    uint16_t mask = (1<<d) - 1;
+    uint16_t mask = (uint16_t)((1UL<<d) - 1);
     return (byte_in & mask);
 }
 
@@ -155,7 +156,7 @@ void CompressPoly(PolyBlock* InOutPoly, uint8_t d){
     int32_t WorkingCoeff;
     for(uint16_t i = 0; i<256; i++){
         WorkingCoeff = (uint16_t)InOutPoly->coeffs[i];
-        WorkingCoeff = ((WorkingCoeff << d) * KyberQ / 2)  / KyberQ;
+        WorkingCoeff = ((WorkingCoeff << d) + KyberQ / 2)  / KyberQ;
         InOutPoly->coeffs[i] = mod2d(WorkingCoeff, d);
     }    
 }
@@ -164,7 +165,7 @@ void DecompressPoly(PolyBlock* InOutPoly, uint8_t d){
     int32_t WorkingCoeff;
     for(uint16_t i = 0; i<256; i++){
         WorkingCoeff = (uint16_t)InOutPoly->coeffs[i];
-        WorkingCoeff = (KyberQ * WorkingCoeff + (1 << (d-1))) >> d;
+        WorkingCoeff = (KyberQ * WorkingCoeff + (1UL << (d-1))) >> d;
         InOutPoly->coeffs[i] = WorkingCoeff;
     }    
 }

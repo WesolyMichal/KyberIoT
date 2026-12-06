@@ -60,7 +60,7 @@ void KPKE_KeyGen(SpongeState* ctx,
     
     for(uint8_t i = 0; i<k; i++){
         PRF_ETA(ctx, WorkingBytes, eta1, sigma, N);
-        SamplePolyCBD(&s[i], WorkingBytes, 64*3, eta1);
+        SamplePolyCBD(&s[i], WorkingBytes, 64*eta1, eta1);
         NTT_TRA(&s[i]);
         N++;
     }
