@@ -9,8 +9,8 @@
 
 void SetBit(uint32_t *InOutBitsWords, uint32_t BitCount, uint32_t index, uint8_t value) {
     if (index >= BitCount) return;
-    uint32_t wordIdx = index / 32;
-    uint32_t bitIdx = index % 32;
+    uint32_t wordIdx = index >> 5;
+    uint32_t bitIdx = index & ((1<<5) - 1);
     if (value) {
         InOutBitsWords[wordIdx] |= (1UL << bitIdx);
     } else {
@@ -20,13 +20,13 @@ void SetBit(uint32_t *InOutBitsWords, uint32_t BitCount, uint32_t index, uint8_t
 
 uint8_t GetBit(uint32_t *InOutBitsWords, uint32_t BitCount, uint32_t index){
     if (index >= BitCount) return 0;
-    uint32_t wordIdx = index / 32;
-    uint32_t bitIdx = index % 32;
+    uint32_t wordIdx = index >> 5;
+    uint32_t bitIdx = index & ((1<<5) - 1);
     return (InOutBitsWords[wordIdx] & (1UL << bitIdx)) != 0;
 }
 
 void ResetBits(uint32_t *InOutBitsWords, uint32_t BitCount) {
-    uint32_t WordCount = (BitCount + 31) / 32;
+    uint32_t WordCount = (BitCount + 31) >> 5;
     
     for (uint32_t i = 0; i < WordCount; i++) {
         InOutBitsWords[i] = 0;
@@ -50,7 +50,7 @@ void B2b(uint32_t *OutputBitsWords, uint32_t BitCount, uint8_t *InputBytes, uint
     for(uint32_t i = 0; i < ByteCount; i++){
         uint8_t workingByte = InputBytes[i];
         for(uint8_t j = 0; j < 8; j++){
-            SetBit(OutputBitsWords, BitCount, (i * 8 + j), (workingByte & 1));
+            SetBit(OutputBitsWords, BitCount, ((i << 3) + j), (workingByte & 1));
             workingByte >>= 1;
         }
     }
@@ -60,7 +60,7 @@ void b2B(uint32_t *InputBitsWords, uint32_t BitCount, uint8_t *OutputBytes, uint
     for(uint32_t i = 0; i < ByteCount; i++){
         uint8_t workingByte = 0;
         for(uint8_t j = 0; j < 8; j++){
-            if (GetBit(InputBitsWords, BitCount, (i * 8 + j))) {
+            if (GetBit(InputBitsWords, BitCount, ((i << 3) + j))) {
                 workingByte |= (1 << j);
             }
         }
@@ -71,18 +71,18 @@ void b2B(uint32_t *InputBitsWords, uint32_t BitCount, uint8_t *OutputBytes, uint
 uint8_t ByteEncode(PolyBlock *InputPoly, uint8_t *OutputBytes, uint32_t ByteCount, uint32_t dBits){
     
     uint8_t fError;
-    uint32_t BitCount = ByteCount * 8;
-    uint32_t WordCount = (BitCount + 31) / 32;
+    uint32_t BitCount = ByteCount << 3;
+    uint32_t WordCount = (BitCount + 31) >> 5;
     
     uint32_t WorkingBitsWords[WordCount];
     ResetBits(WorkingBitsWords, BitCount);
 
-    if((dBits <= 12) && (ByteCount * 8 == dBits * 256)){
+    if((dBits <= 12) && ((ByteCount << 3) == (dBits << 8))){
         for(uint16_t i = 0; i < 256; i++){
             int32_t WorkingCoeff = InputPoly->coeffs[i];
             for(uint32_t j = 0; j < dBits; j++){
-                SetBit(WorkingBitsWords, BitCount, (i * dBits + j) , WorkingCoeff % 2);
-                WorkingCoeff = (WorkingCoeff - (GetBit(WorkingBitsWords, BitCount, (i * dBits + j)) ? 1 : 0) ) / 2;
+                SetBit(WorkingBitsWords, BitCount, (i * dBits + j) , (WorkingCoeff & 1));
+                WorkingCoeff = (WorkingCoeff - (GetBit(WorkingBitsWords, BitCount, (i * dBits + j)) ? 1 : 0) ) >> 1;
             }   
         }
         fError = 0;
@@ -96,23 +96,28 @@ uint8_t ByteEncode(PolyBlock *InputPoly, uint8_t *OutputBytes, uint32_t ByteCoun
 uint8_t ByteDecode(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteCount, uint32_t dBits){
     
     uint8_t fError;
-    int32_t modulo;
+//    int32_t modulo;
     
-    uint32_t BitCount = ByteCount * 8;
-    uint32_t WordCount = (BitCount + 31) / 32;
+    uint32_t BitCount = ByteCount << 3;
+    uint32_t WordCount = (BitCount + 31) >> 5;
     
     uint32_t WorkingBitsWords[WordCount];
     
     B2b(WorkingBitsWords, BitCount, InputBytes, ByteCount); 
 
-    if((dBits <= 12) && (ByteCount * 8 == dBits * 256)){
-        modulo = (dBits == 12) ? 3329 : (int32_t)(1UL << dBits);
+    if((dBits <= 12) && ((ByteCount << 3) == (dBits << 8))){
+//        modulo = (dBits == 12) ? 3329 : (int32_t)(1UL << dBits);
         for(uint16_t i = 0; i < 256; i++){
             int64_t WorkingCoeff = 0; 
             for(uint32_t j = 0; j < dBits; j++){
                 WorkingCoeff += (GetBit(WorkingBitsWords, BitCount, (i * dBits + j)) ? 1 : 0) * (int64_t)(1UL << j);
             }
-            OutputPoly->coeffs[i] = WorkingCoeff % modulo;
+            if(dBits==12){
+                WorkingCoeff = modQ(WorkingCoeff);
+            } else {
+                WorkingCoeff &= ((1ULL << dBits) - 1);
+            }
+            OutputPoly->coeffs[i] = WorkingCoeff;
         }
         fError = 0;
     } else {
@@ -124,16 +129,16 @@ uint8_t ByteDecode(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteCoun
 uint8_t SamplePolyCBD(PolyBlock *OutputPoly, uint8_t *InputBytes, uint32_t ByteCount, uint32_t InputEta){
     uint8_t fError;
     
-    uint32_t BitCount = ByteCount * 8;
-    uint32_t WordCount = (BitCount + 31) / 32;
+    uint32_t BitCount = ByteCount << 3;
+    uint32_t WordCount = (BitCount + 31) >> 5;
     
     uint32_t WorkingBitsWords[WordCount];
     
-    int32_t x = 0;
-    int32_t y = 0;
     if(ByteCount == 64 * InputEta){
         B2b(WorkingBitsWords, BitCount, InputBytes, ByteCount);
         for(uint16_t i = 0; i < 256; i++){
+            int32_t x = 0;
+            int32_t y = 0;
             for(uint16_t j = 0; j < InputEta; j++){
                 x += GetBit(WorkingBitsWords, BitCount, (2*i*InputEta + j));
                 y += GetBit(WorkingBitsWords, BitCount, (2*i*InputEta + InputEta + j));

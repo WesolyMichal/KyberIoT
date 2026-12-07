@@ -21,23 +21,24 @@ int main(void) {
     
     // Inicjalizacja
     SYSTEM_Initialize();
-//    SH1106_Init();
-//        
-//    SH1106_DrawString(0, 0, "Hello World!", SH1106_WHITE, 1);
-//    SH1106_Update();  
-//
+    SH1106_Init();
+        
+    SH1106_DrawString(0, 0, "Hello World!", SH1106_WHITE, 1);
+    SH1106_Update();  
+
     for(uint8_t i = 0; i<32; i++){
         randomness[i] = 255 - i;
         message[i] = i;
     }
-    
-    asm("nop");
     
     KPKE_KeyGen(&SHA_context,
                 WorkingPolynomials,
                 randomness,
                 enc_key,
                 dec_key);
+    
+    SH1106_DrawString(0, 8, "KeyGen Done", SH1106_WHITE, 1);
+    SH1106_Update();  
     
     asm("nop");
     
@@ -48,14 +49,16 @@ int main(void) {
                  randomness,
                  ciphertext);
     
-    asm("nop");
+    SH1106_DrawString(0, 16, "Enc Done", SH1106_WHITE, 1);
+    SH1106_Update();
     
     KPKE_Decrypt(dec_key,
                  ciphertext,
                  message,
                  WorkingPolynomials);
     
-    asm("nop");
+    SH1106_DrawString(0, 24, "Dec Done", SH1106_WHITE, 1);
+    SH1106_Update(); 
 
     while (1) {
         

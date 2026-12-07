@@ -74,8 +74,8 @@ void KPKE_KeyGen(SpongeState* ctx,
     
     for(uint8_t i = 0; i<k; i++){
         for(uint8_t j = 0; j<k; j++){
-            rho_ji[32] = j;
-            rho_ji[33] = i;
+            rho_ji[32] = i;
+            rho_ji[33] = j;
             SampleNTT(ctx, WorkingPoly1, rho_ji);
             MultiplyNTT(WorkingPoly1, &s[i], WorkingPoly2);
             AddNTT(&e_t[j], WorkingPoly2, &e_t[j]);
@@ -130,8 +130,8 @@ void KPKE_Encrypt(SpongeState* ctx,
     
     for(uint8_t i = 0; i<k; i++){
         for(uint8_t j = 0; j<k; j++){
-            rho_ji[32] = i;
-            rho_ji[33] = j;
+            rho_ji[32] = j;
+            rho_ji[33] = i;
             SampleNTT(ctx, &WorkingPoly[0], rho_ji);
             MultiplyNTT(&WorkingPoly[0], &y[i], &WorkingPoly[1]);
             NTT_INV(&WorkingPoly[1]);
