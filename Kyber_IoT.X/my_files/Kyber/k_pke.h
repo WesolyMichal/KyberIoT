@@ -35,6 +35,14 @@ void KPKE_Decrypt(uint8_t* dec_key_in/*[384*k]*/,
                   uint8_t* message/*[32]*/,
                   PolyBlock* Polynomials/*[4]*/);
 
+uint8_t KPKE_Encrypt_Verify(SpongeState* ctx,
+                  PolyBlock* Polynomials/*[6]*/,
+               
+                  uint8_t* enc_key_in/*[384*2+32]*/,
+                  uint8_t* message/*[32]*/,
+                  uint8_t* randomness,
+                  uint8_t* ciphertext/*[32*(du*k+dv)]*/);
+
 #ifdef	__cplusplus
 }
 #endif

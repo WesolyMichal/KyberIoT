@@ -40,8 +40,6 @@ int main(void) {
     SH1106_DrawString(0, 8, "KeyGen Done", SH1106_WHITE, 1);
     SH1106_Update();  
     
-    asm("nop");
-    
     KPKE_Encrypt(&SHA_context,
                  WorkingPolynomials,
                  enc_key,

@@ -204,13 +204,13 @@
       <logicalFolder name="my_files" displayName="my_files" projectFiles="true">
         <logicalFolder name="Kyber" displayName="Kyber" projectFiles="true">
           <itemPath>my_files/Kyber/byte_operations.h</itemPath>
-          <itemPath>my_files/Kyber/kyber_pkg.h</itemPath>
-          <itemPath>my_files/Kyber/ml_kem.h</itemPath>
           <itemPath>my_files/Kyber/ml_kem_const.h</itemPath>
           <itemPath>my_files/Kyber/NTT.h</itemPath>
           <itemPath>my_files/Kyber/SHA3.h</itemPath>
           <itemPath>my_files/Kyber/tests.h</itemPath>
           <itemPath>my_files/Kyber/k_pke.h</itemPath>
+          <itemPath>my_files/Kyber/ml_kem_internal.h</itemPath>
+          <itemPath>my_files/Kyber/ml_kem.h</itemPath>
         </logicalFolder>
         <itemPath>my_files/oled.h</itemPath>
         <itemPath>my_files/sh1106.h</itemPath>
@@ -438,6 +438,8 @@
           <itemPath>my_files/Kyber/SHA3.c</itemPath>
           <itemPath>my_files/Kyber/tests.c</itemPath>
           <itemPath>my_files/Kyber/k_pke.c</itemPath>
+          <itemPath>my_files/Kyber/ml_kem_internal.c</itemPath>
+          <itemPath>my_files/Kyber/ml_kem.c</itemPath>
         </logicalFolder>
         <itemPath>my_files/oled.c</itemPath>
         <itemPath>my_files/sh1106.c</itemPath>
@@ -1838,34 +1840,6 @@
         </C30Global>
       </item>
       <item path="my_files/Kyber/k_pke.c" ex="false" overriding="false">
-        <C30>
-        </C30>
-        <C30-AR>
-        </C30-AR>
-        <C30-AS>
-        </C30-AS>
-        <C30-CO>
-        </C30-CO>
-        <C30-LD>
-        </C30-LD>
-        <C30Global>
-        </C30Global>
-      </item>
-      <item path="my_files/Kyber/kyber_pkg.h" ex="true" overriding="false">
-        <C30>
-        </C30>
-        <C30-AR>
-        </C30-AR>
-        <C30-AS>
-        </C30-AS>
-        <C30-CO>
-        </C30-CO>
-        <C30-LD>
-        </C30-LD>
-        <C30Global>
-        </C30Global>
-      </item>
-      <item path="my_files/Kyber/ml_kem.h" ex="false" overriding="false">
         <C30>
         </C30>
         <C30-AR>

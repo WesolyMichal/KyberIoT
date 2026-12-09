@@ -192,3 +192,85 @@ void KPKE_Decrypt(uint8_t* dec_key_in/*[384*k]*/,
     CompressPoly(v_w, 1);
     ByteEncode(v_w, message, 32, 1);
 }
+
+uint8_t KPKE_Encrypt_Verify(SpongeState* ctx,
+                  PolyBlock* Polynomials/*[6]*/,
+               
+                  uint8_t* enc_key_in/*[384*2+32]*/,
+                  uint8_t* message/*[32]*/,
+                  uint8_t* randomness,
+                  uint8_t* ciphertext/*[32*(du*k+dv)]*/){
+    
+    uint8_t diff = 0;
+    uint16_t offset = 0;
+    
+    uint8_t N = 0;
+    
+    uint8_t rho_ji[34];
+    
+    PolyBlock* WorkingPoly = &Polynomials[0];
+    PolyBlock* e12_u = &Polynomials[2];
+    PolyBlock* y = &Polynomials[2+k];
+    
+    uint8_t* WorkingBytes = (uint8_t*)WorkingPoly /*max 1024 bajty*/;
+    
+    for(uint8_t i = 0; i<k; i++){
+        PRF_ETA(ctx, WorkingBytes, eta1, randomness, N);
+        SamplePolyCBD(&y[i], WorkingBytes, 64*eta1, eta1);
+        NTT_TRA(&y[i]);
+        N++;
+    }
+    
+    for(uint8_t i = 0; i<k; i++){
+        PRF_ETA(ctx, WorkingBytes, eta2, randomness, N);
+        SamplePolyCBD(&e12_u[i], WorkingBytes, 64*eta2, eta2);
+        N++;
+    } 
+    
+    for(uint8_t i = 0; i<32; i++){
+        rho_ji[i] = enc_key_in[384*k + i];
+    }
+    
+    for(uint8_t i = 0; i<k; i++){
+        for(uint8_t j = 0; j<k; j++){
+            rho_ji[32] = j;
+            rho_ji[33] = i;
+            SampleNTT(ctx, &WorkingPoly[0], rho_ji);
+            MultiplyNTT(&WorkingPoly[0], &y[i], &WorkingPoly[1]);
+            NTT_INV(&WorkingPoly[1]);
+            AddNTT(&e12_u[j], &WorkingPoly[1], &e12_u[j]);
+        }
+    }
+    
+    for(uint8_t i = 0; i<k; i++){
+        CompressPoly(&e12_u[i], Du);
+        ByteEncode(&e12_u[i], WorkingBytes, 32*Du, Du);
+        for(uint16_t b = 0; b < 32*Du; b++){
+            diff |= WorkingBytes[b] ^ ciphertext[offset+b];
+        }
+        offset += 32*Du;
+    }
+    
+    PRF_ETA(ctx, WorkingBytes, eta2, randomness, N);
+    SamplePolyCBD(&e12_u[0], WorkingBytes, 64*eta2, eta2);
+    
+    ByteDecode(&e12_u[1], message, 32, 1);
+    DecompressPoly(&e12_u[1], 1);
+    
+    AddNTT(&e12_u[0], &e12_u[1], &e12_u[0]);
+    
+    for(uint8_t i = 0; i<k; i++){
+        ByteDecode(&WorkingPoly[0], &enc_key_in[384*i], 384, 12);
+        MultiplyNTT(&WorkingPoly[0], &y[i], &WorkingPoly[1]);
+        NTT_INV(&WorkingPoly[1]);
+        AddNTT(&e12_u[0], &WorkingPoly[1], &e12_u[0]);
+    }
+    
+    CompressPoly(&e12_u[0], Dv);
+    ByteEncode(&e12_u[0], WorkingBytes, 32*Dv, Dv);
+    for(uint16_t b = 0; b < 32*Dv; b++){
+        diff |= WorkingBytes[b] ^ ciphertext[offset+b];
+    }
+    
+    return diff;
+ }
