@@ -6,6 +6,12 @@ void SetEncKey(MLKEM_512_ctx* ctx, uint8_t* enc_key, uint16_t byte_count, uint16
     }
 }
 
+void GetEncKey(MLKEM_512_ctx* ctx, uint8_t* enc_key_out, uint16_t byte_count, uint16_t offset){
+    for(uint16_t i = 0; i<byte_count; i++){
+        enc_key_out[i] = ctx->dec_key.pola.encrypt.bajty[i+offset];
+    }
+}
+
 void SetCipherText(MLKEM_512_ctx* ctx, uint8_t* ciphertext, uint16_t byte_count, uint16_t offset){
     for(uint16_t i = 0; i<byte_count; i++){
         ctx->ciphertext[i+offset] = ciphertext[i];
@@ -19,7 +25,7 @@ void GetSharedKey(MLKEM_512_ctx* ctx, uint8_t* key_out, uint16_t byte_count, uin
 }
 
 uint8_t MLKEM_KeyGen(MLKEM_512_ctx* ctx, uint8_t* rand_d, uint8_t* rand_z){
-    uint8_t invalid = 11;
+    uint8_t invalid = 0b11;
     
     for(uint8_t i = 0; i<32; i++){
         if(rand_d[i] != 0) invalid &= ~(1<<0);
@@ -45,6 +51,7 @@ uint8_t MLKEM_Encaps(MLKEM_512_ctx* ctx, uint8_t* rand_m){
     if(invalid != 0) return 0;
     
     Encaps_internal(ctx, rand_m);
+    return 1;
 }
 
 uint8_t MLKEM_Decaps(MLKEM_512_ctx* ctx){

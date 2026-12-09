@@ -53,7 +53,7 @@ typedef struct {
 
 void KeyGen_internal(MLKEM_512_ctx* ctx, uint8_t* rand_d, uint8_t* rand_z);
 void Encaps_internal(MLKEM_512_ctx* ctx, uint8_t* rand_m);
-void Decaps_internal(MLKEM_512_ctx* ctx);
+uint8_t Decaps_internal(MLKEM_512_ctx* ctx);
 
 #ifdef	__cplusplus
 }

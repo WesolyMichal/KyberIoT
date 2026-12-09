@@ -8,7 +8,7 @@ void KeyGen_internal(MLKEM_512_ctx* ctx, uint8_t* rand_d, uint8_t* rand_z){
                 ctx->dec_key.pola.encrypt.bajty,
                 ctx->dec_key.pola.decrypt);
     
-    Kyber_H(&ctx->SHA_ctx, ctx->dec_key.pola.H_encrypt.bytes, ctx->enc_key.bajty, 384*2+32);
+    Kyber_H(&ctx->SHA_ctx, ctx->dec_key.pola.H_encrypt.bytes, ctx->dec_key.pola.encrypt.bajty, 384*2+32);
     
     for(uint8_t i = 0; i<32; i++){
         ctx->dec_key.pola.rand_z.bytes[i] = rand_z[i];
@@ -50,17 +50,23 @@ uint8_t Decaps_internal(MLKEM_512_ctx* ctx){
     
     uint8_t result = KPKE_Encrypt_Verify(&ctx->SHA_ctx,
                                          ctx->WorkingPolynomials,
-                                         ctx->enc_key.bajty,
+                                         ctx->dec_key.pola.encrypt.bajty,
                                          ctx->message.bytes,
                                          ctx->working32.bytes,
                                          ctx->ciphertext);
     
-    if(result != 0){
-        SHAKE128_Init(&ctx->SHA_ctx, 136, 0x1F);
-        SHAKE128_Absorb(&ctx->SHA_ctx, ctx->dec_key.pola.rand_z.bytes, 32);
-        SHAKE128_Absorb(&ctx->SHA_ctx, ctx->ciphertext, 32*(10*2+4));
-        SHAKE128_PadAbsorb(&ctx->SHA_ctx);
-        SHAKE128_Squeeze(&ctx->SHA_ctx, ctx->ss_key.bytes, 32);
+    SHAKE128_Init(&ctx->SHA_ctx, 136, 0x1F);
+    SHAKE128_Absorb(&ctx->SHA_ctx, ctx->dec_key.pola.rand_z.bytes, 32);
+    SHAKE128_Absorb(&ctx->SHA_ctx, ctx->ciphertext, 32*(10*2+4));
+    SHAKE128_PadAbsorb(&ctx->SHA_ctx);
+    SHAKE128_Squeeze(&ctx->SHA_ctx, ctx->working32.bytes, 32);
+    
+    uint32_t nz = result;
+    nz = (nz | -nz) >> 31;
+    uint8_t mask = (uint8_t)(0-nz);
+    
+    for(uint8_t i = 0; i<32; i++){
+        ctx->ss_key.bytes[i] ^= mask & (ctx->ss_key.bytes[i] ^ ctx->working32.bytes[i]);
     }
     
     return result;
