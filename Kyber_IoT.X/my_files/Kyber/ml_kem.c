@@ -12,9 +12,15 @@ void GetEncKey(MLKEM_512_ctx* ctx, uint8_t* enc_key_out, uint16_t byte_count, ui
     }
 }
 
-void SetCipherText(MLKEM_512_ctx* ctx, uint8_t* ciphertext, uint16_t byte_count, uint16_t offset){
+void SetCipherText(MLKEM_512_ctx* ctx, uint8_t* ciphertext_in, uint16_t byte_count, uint16_t offset){
     for(uint16_t i = 0; i<byte_count; i++){
-        ctx->ciphertext[i+offset] = ciphertext[i];
+        ctx->ciphertext[i+offset] = ciphertext_in[i];
+    }
+}
+
+void GetCipherText(MLKEM_512_ctx* ctx, uint8_t* ciphertext_out, uint16_t byte_count, uint16_t offset){
+    for(uint16_t i = 0; i<byte_count; i++){
+        ciphertext_out[i] = ctx->ciphertext[i+offset];
     }
 }
 
