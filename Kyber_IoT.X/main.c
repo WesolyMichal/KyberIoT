@@ -7,57 +7,39 @@
 
 #include "mcc_generated_files/system.h"
 #include "my_files/sh1106.h"
-#include "my_files/Kyber/k_pke.h"
+#include "my_files/Kyber/ml_kem.h"
 
-PolyBlock WorkingPolynomials[6];
-SpongeState SHA_context;
-uint8_t randomness[32];
-uint8_t enc_key[384*2+32];
-uint8_t dec_key[384*2];
-uint8_t message[32];
-uint8_t ciphertext[32*(10*2+4)];
+MLKEM_512_ctx ML_KEM_ctx;
+uint8_t rand_1[32];
+uint8_t rand_2[32];
+uint8_t ss_key[32];
 
 int main(void) {
     
     // Inicjalizacja
-    SYSTEM_Initialize();
-    SH1106_Init();
-        
-    SH1106_DrawString(0, 0, "Hello World!", SH1106_WHITE, 1);
-    SH1106_Update();  
+//    SYSTEM_Initialize();
+//    SH1106_Init();
+//        
+//    SH1106_DrawString(0, 0, "Hello World!", SH1106_WHITE, 1);
+//    SH1106_Update();  
 
     for(uint8_t i = 0; i<32; i++){
-        randomness[i] = 255 - i;
-        message[i] = i;
+        rand_1[i] = 255 - i;
+        rand_2[i] = 128 - i;
     }
     
-    KPKE_KeyGen(&SHA_context,
-                WorkingPolynomials,
-                randomness,
-                enc_key,
-                dec_key);
+    MLKEM_KeyGen(&ML_KEM_ctx, rand_1, rand_2);
     
-    SH1106_DrawString(0, 8, "KeyGen Done", SH1106_WHITE, 1);
-    SH1106_Update();  
+    ML_KEM_ctx.enc_key = ML_KEM_ctx.dec_key.pola.encrypt;
     
-    KPKE_Encrypt(&SHA_context,
-                 WorkingPolynomials,
-                 enc_key,
-                 message,
-                 randomness,
-                 ciphertext);
+    MLKEM_Encaps(&ML_KEM_ctx, rand_2);
     
-    SH1106_DrawString(0, 16, "Enc Done", SH1106_WHITE, 1);
-    SH1106_Update();
+    GetSharedKey(&ML_KEM_ctx, ss_key, 32, 0);
     
-    KPKE_Decrypt(dec_key,
-                 ciphertext,
-                 message,
-                 WorkingPolynomials);
-    
-    SH1106_DrawString(0, 24, "Dec Done", SH1106_WHITE, 1);
-    SH1106_Update(); 
+    MLKEM_Decaps(&ML_KEM_ctx);
 
+    asm("nop");
+    
     while (1) {
         
     }
