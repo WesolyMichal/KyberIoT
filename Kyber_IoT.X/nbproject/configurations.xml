@@ -216,6 +216,7 @@
         <itemPath>my_files/sh1106.h</itemPath>
         <itemPath>my_files/sh1106_font5x7.h</itemPath>
         <itemPath>my_files/comms.h</itemPath>
+        <itemPath>my_files/crypto_hw.h</itemPath>
       </logicalFolder>
     </logicalFolder>
     <logicalFolder name="ExternalFiles"
@@ -444,6 +445,7 @@
         <itemPath>my_files/oled.c</itemPath>
         <itemPath>my_files/sh1106.c</itemPath>
         <itemPath>my_files/comms.c</itemPath>
+        <itemPath>my_files/crypto_hw.c</itemPath>
       </logicalFolder>
       <itemPath>main_demo.c</itemPath>
       <itemPath>main.c</itemPath>
@@ -460,7 +462,7 @@
         <targetDevice>PIC24FJ128GA705</targetDevice>
         <targetHeader></targetHeader>
         <targetPluginBoard></targetPluginBoard>
-        <platformTool>Simulator</platformTool>
+        <platformTool>nEdbgTool</platformTool>
         <languageToolchain>XC16</languageToolchain>
         <languageToolchainVersion>2.10</languageToolchainVersion>
         <platform>3</platform>

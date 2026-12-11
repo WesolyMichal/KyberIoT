@@ -1,16 +1,10 @@
-/* 
- * File:   comms.h
- * Author: mwes
- *
- * Created on November 9, 2026, 4:07 PM
- */
-
 #ifndef COMMS_H
-#define	COMMS_H
+#define COMMS_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
-#ifdef	__cplusplus
+#ifdef __cplusplus
 extern "C" {
 #endif
 
@@ -28,11 +22,61 @@ typedef union
 
 extern shared_networking_params_t shared_networking_params;
 
-void Comms_Init(void);
+typedef enum {
+    COMMS_IDLE = 0,
+    COMMS_WIFI_CONNECTING,
+    COMMS_WIFI_CONNECTED,   /* Associated + DHCP IP acquired */
+    COMMS_TCP_CONNECTING,
+    COMMS_TCP_CONNECTED,
+    COMMS_ERROR
+} Comms_State;
 
-#ifdef	__cplusplus
+/**
+ * @brief Initialize WINC1500 Wi-Fi and start connecting to the given AP (WPA/WPA2-PSK).
+ * @note  Call after SYSTEM_Initialize() (interrupts enabled).
+ */
+bool Comms_Init(const char *ssid, const char *password);
+
+/**
+ * @brief Pump WINC1500 Wi-Fi and socket events. Call frequently in main's while(1) loop.
+ */
+void Comms_Poll(void);
+
+/**
+ * @brief Current Wi-Fi / TCP connection state.
+ */
+Comms_State Comms_GetState(void);
+
+/**
+ * @brief Get the board's DHCP IPv4 address as a string (e.g. "192.168.1.42").
+ *        Empty string if not yet assigned.
+ */
+const char *Comms_GetIpStr(void);
+
+/**
+ * @brief Start a non-blocking TCP connection to the PC server.
+ *        Requires Comms_GetState() == COMMS_WIFI_CONNECTED.
+ */
+bool Comms_ConnectTcp(const char *server_ip, uint16_t port);
+
+/**
+ * @brief Close the active TCP socket (if open) and return to COMMS_WIFI_CONNECTED.
+ */
+void Comms_CloseTcp(void);
+
+/**
+ * @brief Send bytes over the connected TCP socket.
+ */
+bool Comms_Send(const uint8_t *data, uint16_t len);
+
+/**
+ * @brief Non-blocking read of received TCP bytes.
+ * @return >0 bytes copied into out, 0 if no data yet, -1 on disconnect/error.
+ */
+int16_t Comms_Recv(uint8_t *out, uint16_t max_len);
+
+#ifdef __cplusplus
 }
 #endif
 
-#endif	/* COMMS_H */
-
+#endif /* COMMS_H */
