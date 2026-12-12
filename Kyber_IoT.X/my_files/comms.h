@@ -75,6 +75,23 @@ bool Comms_Send(const uint8_t *data, uint16_t len);
  */
 int16_t Comms_Recv(uint8_t *out, uint16_t max_len);
 
+/**
+ * @brief Send a framed packet: [1B type][2B little-endian len][payload].
+ */
+bool Comms_SendFrame(uint8_t msg_type, const uint8_t *payload, uint16_t len);
+
+/**
+ * @brief Non-blocking framed packet receive (handles TCP fragmentation).
+ * @return  1 if a complete frame was read,
+ *          0 if still waiting for more bytes,
+ *         -1 if TCP closed before a complete frame,
+ *         -2 if incoming frame length exceeds max_len.
+ */
+int8_t Comms_RecvFrame(uint8_t *msg_type,
+                       uint8_t *payload,
+                       uint16_t max_len,
+                       uint16_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

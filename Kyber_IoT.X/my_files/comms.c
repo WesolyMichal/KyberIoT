@@ -268,3 +268,63 @@ int16_t Comms_Recv(uint8_t *out, uint16_t max_len)
 
     return 0;
 }
+
+bool Comms_SendFrame(uint8_t msg_type, const uint8_t *payload, uint16_t len)
+{
+    uint8_t hdr[3];
+
+    hdr[0] = msg_type;
+    hdr[1] = (uint8_t)(len & 0xFF);
+    hdr[2] = (uint8_t)((len >> 8) & 0xFF);
+
+    if (!Comms_Send(hdr, sizeof(hdr)))
+    {
+        return false;
+    }
+    if (len > 0 && payload != NULL)
+    {
+        return Comms_Send(payload, len);
+    }
+    return true;
+}
+
+int8_t Comms_RecvFrame(uint8_t *msg_type,
+                       uint8_t *payload,
+                       uint16_t max_len,
+                       uint16_t *out_len)
+{
+    uint16_t frame_len;
+    uint16_t total_len;
+
+    if (g_rx_len < 3)
+    {
+        return g_tcp_closed ? -1 : 0;
+    }
+
+    frame_len = (uint16_t)g_rx_buf[1] | ((uint16_t)g_rx_buf[2] << 8);
+    if (frame_len > max_len)
+    {
+        return -2;
+    }
+
+    total_len = (uint16_t)(3 + frame_len);
+    if (g_rx_len < total_len)
+    {
+        return g_tcp_closed ? -1 : 0;
+    }
+
+    *msg_type = g_rx_buf[0];
+    *out_len = frame_len;
+    if (frame_len > 0 && payload != NULL)
+    {
+        memcpy(payload, &g_rx_buf[3], frame_len);
+    }
+
+    if (total_len < g_rx_len)
+    {
+        memmove(g_rx_buf, g_rx_buf + total_len, g_rx_len - total_len);
+    }
+    g_rx_len -= total_len;
+
+    return 1;
+}
