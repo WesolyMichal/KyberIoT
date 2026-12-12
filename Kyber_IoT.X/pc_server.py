@@ -52,6 +52,7 @@ def aes128_cbc_decrypt(key16: bytes, payload: bytes) -> bytes:
     cipher = Cipher(algorithms.AES(key16), modes.CBC(iv))
     dec = cipher.decryptor()
     padded = dec.update(ct) + dec.finalize()
+    print(f"[AES RAW] {padded.hex()} ({padded!r})")
     unpadder = padding.PKCS7(128).unpadder()
     return unpadder.update(padded) + unpadder.finalize()
 
