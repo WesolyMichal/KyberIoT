@@ -161,7 +161,7 @@ void CompressPoly(PolyBlock* InOutPoly, uint8_t d){
     int32_t mask = (1UL << d) - 1;
     for(uint16_t i = 0; i<256; i++){
         uint64_t val = (uint16_t)InOutPoly->coeffs[i];
-        uint32_t res = (((val << d) + 1664) * 644972ULL) >> 31;
+        uint32_t res = (((val << d) + 1664) * 645084ULL) >> 31;
         InOutPoly->coeffs[i] = res & mask;
     }    
 }

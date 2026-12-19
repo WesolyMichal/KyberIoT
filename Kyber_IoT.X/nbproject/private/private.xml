@@ -5,6 +5,9 @@
         <group>
             <file>file:/C:/Users/mwes/Documents/ApMik/repo/KyberIoT/Kyber_IoT.X/main.c</file>
             <file>file:/C:/Users/mwes/Documents/ApMik/repo/KyberIoT/Kyber_IoT.X/my_files/comms.c</file>
+            <file>file:/C:/Users/mwes/Documents/ApMik/repo/KyberIoT/Kyber_IoT.X/my_files/Kyber/ml_kem_internal.c</file>
+            <file>file:/C:/Users/mwes/Documents/ApMik/repo/KyberIoT/Kyber_IoT.X/my_files/Kyber/ml_kem.c</file>
+            <file>file:/C:/Users/mwes/Documents/ApMik/repo/KyberIoT/Kyber_IoT.X/my_files/Kyber/tests.c</file>
             <file>file:/C:/Users/mwes/Documents/ApMik/repo/KyberIoT/Kyber_IoT.X/my_files/crypto_hw.c</file>
         </group>
     </open-files>

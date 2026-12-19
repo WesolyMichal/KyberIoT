@@ -1,6 +1,9 @@
+import argparse
 import os
 import socket
 import struct
+import time
+import zlib
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from kyber_py.ml_kem import ML_KEM_512
@@ -11,6 +14,11 @@ PORT = 5000
 MSG_PK = 0x01
 MSG_CT = 0x02
 MSG_AES_MSG = 0x03
+MSG_IMAGE_PAGE = 0x04
+
+OLED_W = 128
+OLED_H = 64
+OLED_PAGES = OLED_H // 8
 
 
 def recv_exact(conn: socket.socket, n: int) -> bytes:
@@ -35,14 +43,21 @@ def send_frame(conn: socket.socket, msg_type: int, payload: bytes) -> None:
     conn.sendall(hdr + payload)
 
 
-def aes128_cbc_encrypt(key16: bytes, plaintext: bytes) -> bytes:
+def aes128_cbc_encrypt_raw(key16: bytes, plaintext_16n: bytes) -> bytes:
+    """Encrypt a multiple-of-16 buffer with a fresh random IV (returns IV + CT)."""
+    if len(plaintext_16n) % 16 != 0:
+        raise ValueError("Plaintext length must be a multiple of 16")
     iv = os.urandom(16)
-    padder = padding.PKCS7(128).padder()
-    padded = padder.update(plaintext) + padder.finalize()
     cipher = Cipher(algorithms.AES(key16), modes.CBC(iv))
     enc = cipher.encryptor()
-    ct = enc.update(padded) + enc.finalize()
+    ct = enc.update(plaintext_16n) + enc.finalize()
     return iv + ct
+
+
+def aes128_cbc_encrypt(key16: bytes, plaintext: bytes) -> bytes:
+    padder = padding.PKCS7(128).padder()
+    padded = padder.update(plaintext) + padder.finalize()
+    return aes128_cbc_encrypt_raw(key16, padded)
 
 
 def aes128_cbc_decrypt(key16: bytes, payload: bytes) -> bytes:
@@ -52,19 +67,102 @@ def aes128_cbc_decrypt(key16: bytes, payload: bytes) -> bytes:
     cipher = Cipher(algorithms.AES(key16), modes.CBC(iv))
     dec = cipher.decryptor()
     padded = dec.update(ct) + dec.finalize()
-    print(f"[AES RAW] {padded.hex()} ({padded!r})")
     unpadder = padding.PKCS7(128).unpadder()
     return unpadder.update(padded) + unpadder.finalize()
 
 
-def handle_client(conn: socket.socket, addr) -> None:
+def make_demo_framebuffer() -> bytes:
+    """Generate a built-in 128x64 SH1106 page-major demo image (no Pillow needed)."""
+    fb = bytearray(OLED_W * OLED_PAGES)
+
+    def set_px(x: int, y: int) -> None:
+        if 0 <= x < OLED_W and 0 <= y < OLED_H:
+            fb[(y // 8) * OLED_W + x] |= 1 << (y % 8)
+
+    # Double border
+    for x in range(OLED_W):
+        set_px(x, 0)
+        set_px(x, OLED_H - 1)
+    for y in range(OLED_H):
+        set_px(0, y)
+        set_px(OLED_W - 1, y)
+
+    # Padlock icon centered
+    for x in range(48, 80):
+        for y in range(30, 52):
+            if x in (48, 49, 78, 79) or y in (30, 31, 50, 51):
+                set_px(x, y)
+            elif (x - 64) ** 2 + (y - 40) ** 2 <= 9:
+                set_px(x, y)
+            elif 62 <= x <= 65 and 40 <= y <= 46:
+                set_px(x, y)
+
+    # Shackle arc
+    for x in range(52, 76):
+        for y in range(12, 30):
+            dx = x - 64
+            dy = y - 22
+            d2 = dx * dx + dy * dy
+            if (y <= 22 and 81 <= d2 <= 144) or (y > 22 and abs(dx) in (10, 11)):
+                set_px(x, y)
+
+    # Decorative corner diamonds
+    for cx, cy in ((18, 32), (110, 32)):
+        for d in range(-10, 11):
+            for t in (-1, 0, 1):
+                set_px(cx + d, cy + (10 - abs(d)) + t)
+                set_px(cx + d, cy - (10 - abs(d)) + t)
+
+    return bytes(fb)
+
+
+def load_image_to_sh1106(path: str, invert: bool = False, dither: bool = True) -> bytes:
+    """Convert any image file (PNG/JPG/BMP) into 1024-byte SH1106 page-major format."""
+    from PIL import Image, ImageOps
+
+    img = Image.open(path).convert("L")
+    img = img.resize((OLED_W, OLED_H), Image.Resampling.LANCZOS)
+    if invert:
+        img = ImageOps.invert(img)
+    if dither:
+        mono = img.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
+    else:
+        mono = img.point(lambda p: 255 if p >= 128 else 0, mode="1")
+
+    px = mono.load()
+    fb = bytearray(OLED_W * OLED_PAGES)
+    for page in range(OLED_PAGES):
+        for x in range(OLED_W):
+            byte = 0
+            for bit in range(8):
+                y = page * 8 + bit
+                if px[x, y] > 0:
+                    byte |= 1 << bit
+            fb[page * OLED_W + x] = byte
+    return bytes(fb)
+
+
+def send_encrypted_image(conn: socket.socket, aes_key: bytes, fb: bytes) -> None:
+    if len(fb) != OLED_W * OLED_PAGES:
+        raise ValueError(f"Framebuffer must be {OLED_W * OLED_PAGES} bytes, got {len(fb)}")
+
+    for page in range(OLED_PAGES):
+        chunk = fb[page * OLED_W : (page + 1) * OLED_W]
+        enc = aes128_cbc_encrypt_raw(aes_key, chunk)  # 16B IV + 128B CT
+        payload = bytes([page]) + enc
+        send_frame(conn, MSG_IMAGE_PAGE, payload)
+        print(f"[IMG TX] page {page}/7 ({len(payload)}B)")
+        time.sleep(0.08)
+
+
+def handle_client(conn: socket.socket, addr, image_fb: bytes) -> None:
     print(f"[+] Connected by {addr[0]}:{addr[1]}")
 
     # 1. Receive ML-KEM-512 public key (ek = 800 bytes) from PIC-IoT
     msg_type, ek = recv_frame(conn)
     if msg_type != MSG_PK or len(ek) != 800:
         raise ValueError(f"Expected MSG_PK (800B), got type={msg_type} len={len(ek)}")
-    print(f"[KEM] Received ek ({len(ek)}B): {ek[:8].hex()}...")
+    print(f"[KEM] Received ek ({len(ek)}B): {ek[:8].hex()}... crc32={zlib.crc32(ek):#010x}")
 
     # 2. Encapsulate shared secret & send ciphertext (ct = 768 bytes)
     ss, ct = ML_KEM_512.encaps(ek)
@@ -74,22 +172,32 @@ def handle_client(conn: socket.socket, addr) -> None:
     send_frame(conn, MSG_CT, ct)
     print(f"[KEM] Sent ct ({len(ct)}B)")
 
-    # 3. Exchange AES-128-CBC encrypted messages
-    while True:
-        msg_type, payload = recv_frame(conn)
-        if msg_type != MSG_AES_MSG:
-            print(f"[!] Unexpected msg_type={msg_type}")
-            continue
-        plaintext = aes128_cbc_decrypt(aes_key, payload)
-        print(f"[AES RX] {plaintext.decode('utf-8', errors='replace')}")
+    # 3. Receive encrypted hello message from PIC-IoT
+    msg_type, payload = recv_frame(conn)
+    if msg_type != MSG_AES_MSG:
+        raise ValueError(f"Expected MSG_AES_MSG, got type={msg_type}")
+    plaintext = aes128_cbc_decrypt(aes_key, payload)
+    print(f"[AES RX] {plaintext.decode('utf-8', errors='replace')}")
 
-        reply_pt = b"PC_OK: " + plaintext
-        reply_enc = aes128_cbc_encrypt(aes_key, reply_pt)
-        send_frame(conn, MSG_AES_MSG, reply_enc)
-        print(f"[AES TX] {reply_pt.decode('utf-8', errors='replace')}")
+    # 4. Send encrypted 128x64 OLED bitmap page-by-page (8 x 128B)
+    send_encrypted_image(conn, aes_key, image_fb)
+    print("[IMG TX] Done!")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="ML-KEM-512 + AES-128-CBC server for PIC-IoT OLED")
+    parser.add_argument("image", nargs="?", help="Optional image file (PNG/JPG/BMP) to display on OLED")
+    parser.add_argument("--invert", action="store_true", help="Invert black/white")
+    parser.add_argument("--no-dither", action="store_true", help="Use simple 128 threshold instead of dithering")
+    args = parser.parse_args()
+
+    if args.image:
+        image_fb = load_image_to_sh1106(args.image, invert=args.invert, dither=not args.no_dither)
+        print(f"Loaded image: {args.image} ({len(image_fb)}B SH1106 framebuffer)")
+    else:
+        image_fb = make_demo_framebuffer()
+        print(f"Using built-in padlock demo bitmap ({len(image_fb)}B)")
+
     print(f"Listening on {HOST}:{PORT} ...")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -100,7 +208,7 @@ def main() -> None:
             conn, addr = srv.accept()
             with conn:
                 try:
-                    handle_client(conn, addr)
+                    handle_client(conn, addr, image_fb)
                 except (ConnectionError, ValueError) as exc:
                     print(f"[-] Session ended: {exc}")
 
