@@ -62,7 +62,37 @@ ATCA_STATUS CryptoHW_AesCbcDecrypt(const uint8_t key16[16],
                                    uint16_t len);
 
 /**
- * @brief Run hardware TRNG + NIST FIPS-197 AES-128 KAT + CBC round-trip test.
+ * @brief Read the 64-byte raw P-256 public key (X || Y) for ATECC608A slot 0.
+ */
+ATCA_STATUS CryptoHW_GetPublicKey(uint8_t pubkey64[64]);
+
+/**
+ * @brief Compute SHA-256 digest using the ATECC608A hardware SHA engine.
+ */
+ATCA_STATUS CryptoHW_Sha256(const uint8_t *msg, uint16_t len, uint8_t digest32[32]);
+
+/**
+ * @brief ECDSA P-256 sign a 32-byte digest with ATECC608A slot 0 private key.
+ *        Outputs raw 64-byte signature (r || s, big-endian).
+ */
+ATCA_STATUS CryptoHW_SignDigest(const uint8_t digest32[32], uint8_t sig64[64]);
+
+/**
+ * @brief Hash message with hardware SHA-256 and sign with ATECC608A slot 0.
+ */
+ATCA_STATUS CryptoHW_SignMessage(const uint8_t *msg, uint16_t len, uint8_t sig64[64]);
+
+/**
+ * @brief Verify a raw 64-byte ECDSA P-256 signature against a 32-byte digest
+ *        and 64-byte uncompressed public key using the ATECC608A.
+ */
+ATCA_STATUS CryptoHW_VerifyDigest(const uint8_t digest32[32],
+                                  const uint8_t sig64[64],
+                                  const uint8_t pubkey64[64],
+                                  bool *is_verified);
+
+/**
+ * @brief Run hardware TRNG + NIST FIPS-197 AES-128 KAT + CBC round-trip + ECDSA sign/verify test.
  * @return true if all checks pass.
  */
 bool CryptoHW_SelfTest(void);

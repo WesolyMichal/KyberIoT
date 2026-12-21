@@ -4,7 +4,10 @@ import socket
 import struct
 import time
 import zlib
-from cryptography.hazmat.primitives import padding
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, padding
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from kyber_py.ml_kem import ML_KEM_512
 
@@ -15,6 +18,7 @@ MSG_PK = 0x01
 MSG_CT = 0x02
 MSG_AES_MSG = 0x03
 MSG_IMAGE_PAGE = 0x04
+MSG_PK_SIG = 0x05
 
 OLED_W = 128
 OLED_H = 64
@@ -155,7 +159,19 @@ def send_encrypted_image(conn: socket.socket, aes_key: bytes, fb: bytes) -> None
         time.sleep(0.08)
 
 
-def handle_client(conn: socket.socket, addr, image_fb: bytes) -> None:
+def verify_ecdsa_p256(pubkey64: bytes, sig64: bytes, message: bytes) -> None:
+    """Verify ATECC608A raw 64-byte P-256 public key (X||Y) and raw signature (r||s)."""
+    x = int.from_bytes(pubkey64[:32], "big")
+    y = int.from_bytes(pubkey64[32:], "big")
+    r = int.from_bytes(sig64[:32], "big")
+    s = int.from_bytes(sig64[32:], "big")
+
+    pub = ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key()
+    der_sig = encode_dss_signature(r, s)
+    pub.verify(der_sig, message, ec.ECDSA(hashes.SHA256()))
+
+
+def handle_client(conn: socket.socket, addr, image_fb: bytes, pinned_pubkey: bytes | None) -> None:
     print(f"[+] Connected by {addr[0]}:{addr[1]}")
 
     # 1. Receive ML-KEM-512 public key (ek = 800 bytes) from PIC-IoT
@@ -163,6 +179,22 @@ def handle_client(conn: socket.socket, addr, image_fb: bytes) -> None:
     if msg_type != MSG_PK or len(ek) != 800:
         raise ValueError(f"Expected MSG_PK (800B), got type={msg_type} len={len(ek)}")
     print(f"[KEM] Received ek ({len(ek)}B): {ek[:8].hex()}... crc32={zlib.crc32(ek):#010x}")
+
+    # 1b. Receive ATECC608A P-256 public key (64B) + ECDSA signature over SHA-256(ek) (64B)
+    msg_type, pk_sig = recv_frame(conn)
+    if msg_type != MSG_PK_SIG or len(pk_sig) != 128:
+        raise ValueError(f"Expected MSG_PK_SIG (128B), got type={msg_type} len={len(pk_sig)}")
+    dev_pubkey, dev_sig = pk_sig[:64], pk_sig[64:]
+    print(f"[SIG] Device pubkey: {dev_pubkey.hex()}")
+
+    if pinned_pubkey is not None and dev_pubkey != pinned_pubkey:
+        raise ValueError("Device public key does not match --pin-pubkey!")
+
+    try:
+        verify_ecdsa_p256(dev_pubkey, dev_sig, ek)
+    except InvalidSignature as exc:
+        raise ValueError("ECDSA signature verification FAILED!") from exc
+    print("[SIG] ECDSA P-256 signature VALID (ek authenticated by ATECC608A)")
 
     # 2. Encapsulate shared secret & send ciphertext (ct = 768 bytes)
     ss, ct = ML_KEM_512.encaps(ek)
@@ -189,7 +221,14 @@ def main() -> None:
     parser.add_argument("image", nargs="?", help="Optional image file (PNG/JPG/BMP) to display on OLED")
     parser.add_argument("--invert", action="store_true", help="Invert black/white")
     parser.add_argument("--no-dither", action="store_true", help="Use simple 128 threshold instead of dithering")
+    parser.add_argument("--pin-pubkey", help="Expected 64-byte ATECC608A P-256 public key (128 hex chars)")
     args = parser.parse_args()
+
+    pinned_pubkey = None
+    if args.pin_pubkey:
+        pinned_pubkey = bytes.fromhex(args.pin_pubkey.strip())
+        if len(pinned_pubkey) != 64:
+            raise SystemExit("--pin-pubkey must be exactly 64 bytes (128 hex chars)")
 
     if args.image:
         image_fb = load_image_to_sh1106(args.image, invert=args.invert, dither=not args.no_dither)
@@ -208,7 +247,7 @@ def main() -> None:
             conn, addr = srv.accept()
             with conn:
                 try:
-                    handle_client(conn, addr, image_fb)
+                    handle_client(conn, addr, image_fb, pinned_pubkey)
                 except (ConnectionError, ValueError) as exc:
                     print(f"[-] Session ended: {exc}")
 

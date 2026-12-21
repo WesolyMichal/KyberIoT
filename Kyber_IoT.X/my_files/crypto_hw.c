@@ -182,6 +182,66 @@ ATCA_STATUS CryptoHW_AesCbcDecrypt(const uint8_t key16[16],
     return ATCA_SUCCESS;
 }
 
+#define CRYPTO_HW_SIGN_SLOT 0
+
+ATCA_STATUS CryptoHW_GetPublicKey(uint8_t pubkey64[64])
+{
+    if (pubkey64 == NULL)
+    {
+        return ATCA_BAD_PARAM;
+    }
+    return atcab_get_pubkey(CRYPTO_HW_SIGN_SLOT, pubkey64);
+}
+
+ATCA_STATUS CryptoHW_Sha256(const uint8_t *msg, uint16_t len, uint8_t digest32[32])
+{
+    if (digest32 == NULL || (msg == NULL && len > 0))
+    {
+        return ATCA_BAD_PARAM;
+    }
+    return atcab_sha(len, msg, digest32);
+}
+
+ATCA_STATUS CryptoHW_SignDigest(const uint8_t digest32[32], uint8_t sig64[64])
+{
+    if (digest32 == NULL || sig64 == NULL)
+    {
+        return ATCA_BAD_PARAM;
+    }
+    return atcab_sign(CRYPTO_HW_SIGN_SLOT, digest32, sig64);
+}
+
+ATCA_STATUS CryptoHW_SignMessage(const uint8_t *msg, uint16_t len, uint8_t sig64[64])
+{
+    uint8_t digest[32];
+    ATCA_STATUS status;
+
+    if (sig64 == NULL || (msg == NULL && len > 0))
+    {
+        return ATCA_BAD_PARAM;
+    }
+
+    status = CryptoHW_Sha256(msg, len, digest);
+    if (status != ATCA_SUCCESS)
+    {
+        return status;
+    }
+
+    return CryptoHW_SignDigest(digest, sig64);
+}
+
+ATCA_STATUS CryptoHW_VerifyDigest(const uint8_t digest32[32],
+                                  const uint8_t sig64[64],
+                                  const uint8_t pubkey64[64],
+                                  bool *is_verified)
+{
+    if (digest32 == NULL || sig64 == NULL || pubkey64 == NULL || is_verified == NULL)
+    {
+        return ATCA_BAD_PARAM;
+    }
+    return atcab_verify_extern(digest32, sig64, pubkey64, is_verified);
+}
+
 bool CryptoHW_SelfTest(void)
 {
     /* NIST FIPS-197 Appendix B AES-128 test vector */
@@ -248,6 +308,21 @@ bool CryptoHW_SelfTest(void)
     if (memcmp(cbc_pt, cbc_in, sizeof(cbc_in)) != 0)
     {
         return false;
+    }
+
+    /* Hardware SHA-256 + ECDSA P-256 sign/verify using slot 0 */
+    {
+        uint8_t pubkey[64], digest[32], sig[64];
+        bool verified = false;
+
+        if (CryptoHW_GetPublicKey(pubkey) != ATCA_SUCCESS ||
+            CryptoHW_Sha256(cbc_in, sizeof(cbc_in), digest) != ATCA_SUCCESS ||
+            CryptoHW_SignDigest(digest, sig) != ATCA_SUCCESS ||
+            CryptoHW_VerifyDigest(digest, sig, pubkey, &verified) != ATCA_SUCCESS ||
+            !verified)
+        {
+            return false;
+        }
     }
 
     return true;
