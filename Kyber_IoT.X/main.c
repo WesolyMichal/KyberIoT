@@ -7,7 +7,9 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdbool.h>
 #include "mcc_generated_files/system.h"
+#include "mcc_generated_files/pin_manager.h"
 #include "my_files/sh1106.h"
 #include "my_files/comms.h"
 #include "my_files/crypto_hw.h"
@@ -15,7 +17,7 @@
 
 #define WIFI_SSID       "AndroidAP1890"
 #define WIFI_PASS       "uegc4562"
-#define PC_IP           "10.145.218.1"
+#define PC_IP           "10.240.57.1"
 #define PC_PORT         5000
 
 #define MSG_PK          0x01
@@ -76,10 +78,29 @@ int main(void) {
     uint8_t ss[32];
     uint8_t msg_type = 0;
     uint16_t rx_len = 0;
+    bool sw0_prev = false; /* SW0: active-low reinitialize connection */
 
     while (1) {
         Comms_Poll();
         Comms_State net = Comms_GetState();
+
+        /* Edge-detect SW0 (active-low: 0 = pressed) */
+        bool sw0_now = (SW0_GetValue() == 0);
+        bool sw0_pressed = sw0_now && !sw0_prev;
+        sw0_prev = sw0_now;
+
+        if (sw0_pressed) {
+            Comms_CloseTcp();
+            memset(ss, 0, sizeof(ss));
+            if (Comms_GetState() == COMMS_WIFI_CONNECTED) {
+                oled_status("Reconnecting TCP...", Comms_GetIpStr());
+            } else {
+                oled_status("Reinit WiFi...", WIFI_SSID);
+                Comms_Init(WIFI_SSID, WIFI_PASS);
+            }
+            app_st = APP_WAIT_WIFI;
+            continue;
+        }
 
         switch (app_st) {
             case APP_WAIT_WIFI:
@@ -207,12 +228,9 @@ int main(void) {
                             break;
                         }
                         SH1106_UpdateAll();
-                        if (page == (OLED_NUM_PAGES - 1u)) {
-                            app_st = APP_DONE;
-                        }
                     }
                 } else if (rc < 0) {
-                    oled_status("RX Image Error", NULL);
+                    oled_status("RX Image Error", "Press SW0 to retry");
                     app_st = APP_ERROR;
                 }
                 break;

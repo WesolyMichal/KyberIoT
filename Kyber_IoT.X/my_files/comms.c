@@ -211,6 +211,8 @@ void Comms_CloseTcp(void)
         close(g_sock);
         g_sock = -1;
     }
+    g_rx_len = 0;
+    g_tcp_closed = false;
     if (g_state == COMMS_TCP_CONNECTED || g_state == COMMS_TCP_CONNECTING)
     {
         g_state = COMMS_WIFI_CONNECTED;

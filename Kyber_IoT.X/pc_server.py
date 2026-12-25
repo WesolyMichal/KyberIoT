@@ -1,7 +1,10 @@
 import argparse
 import os
+import queue
+import select
 import socket
 import struct
+import threading
 import time
 import zlib
 from cryptography.exceptions import InvalidSignature
@@ -171,8 +174,34 @@ def verify_ecdsa_p256(pubkey64: bytes, sig64: bytes, message: bytes) -> None:
     pub.verify(der_sig, message, ec.ECDSA(hashes.SHA256()))
 
 
-def handle_client(conn: socket.socket, addr, image_fb: bytes, pinned_pubkey: bytes | None) -> None:
+def console_reader(cmd_queue: queue.Queue) -> None:
+    """Read image commands in the background so SW0 disconnects are noticed immediately."""
+    while True:
+        try:
+            line = input()
+        except EOFError:
+            break
+        cmd_queue.put(line.strip())
+
+
+def handle_client(
+    conn: socket.socket,
+    addr,
+    default_image: str | None,
+    invert: bool,
+    dither: bool,
+    pinned_pubkey: bytes | None,
+    cmd_queue: queue.Queue,
+) -> bool:
+    """Handle one secured session. Returns False if the user requested quit."""
     print(f"[+] Connected by {addr[0]}:{addr[1]}")
+
+    # Drain any stale commands entered before connection
+    while not cmd_queue.empty():
+        try:
+            cmd_queue.get_nowait()
+        except queue.Empty:
+            break
 
     # 1. Receive ML-KEM-512 public key (ek = 800 bytes) from PIC-IoT
     msg_type, ek = recv_frame(conn)
@@ -188,13 +217,16 @@ def handle_client(conn: socket.socket, addr, image_fb: bytes, pinned_pubkey: byt
     print(f"[SIG] Device pubkey: {dev_pubkey.hex()}")
 
     if pinned_pubkey is not None and dev_pubkey != pinned_pubkey:
-        raise ValueError("Device public key does not match --pin-pubkey!")
+        raise ValueError("Device public key does not match pinned key!")
 
     try:
         verify_ecdsa_p256(dev_pubkey, dev_sig, ek)
     except InvalidSignature as exc:
         raise ValueError("ECDSA signature verification FAILED!") from exc
-    print("[SIG] ECDSA P-256 signature VALID (ek authenticated by ATECC608A)")
+    if pinned_pubkey is not None:
+        print("[SIG] ECDSA P-256 signature VALID (matches pinned key)")
+    else:
+        print("[SIG] ECDSA P-256 signature VALID (WARNING: no pinned key loaded!)")
 
     # 2. Encapsulate shared secret & send ciphertext (ct = 768 bytes)
     ss, ct = ML_KEM_512.encaps(ek)
@@ -211,9 +243,80 @@ def handle_client(conn: socket.socket, addr, image_fb: bytes, pinned_pubkey: byt
     plaintext = aes128_cbc_decrypt(aes_key, payload)
     print(f"[AES RX] {plaintext.decode('utf-8', errors='replace')}")
 
-    # 4. Send encrypted 128x64 OLED bitmap page-by-page (8 x 128B)
-    send_encrypted_image(conn, aes_key, image_fb)
+    # 4. Send initial encrypted 128x64 image
+    def load_fb(path: str | None) -> bytes:
+        if path:
+            return load_image_to_sh1106(path, invert=invert, dither=dither)
+        return make_demo_framebuffer()
+
+    current_path = default_image
+    send_encrypted_image(conn, aes_key, load_fb(current_path))
     print("[IMG TX] Done!")
+    print("\nType an image path to send (Enter = resend current, 'demo' = padlock, 'q' = quit):")
+
+    # 5. Interactive loop: send new pictures or detect SW0 reconnect immediately
+    while True:
+        # Check if the board disconnected (e.g. SW0 pressed)
+        readable, _, _ = select.select([conn], [], [], 0.1)
+        if readable:
+            data = conn.recv(1, socket.MSG_PEEK)
+            if not data:
+                raise ConnectionError("Board disconnected (SW0 / reset)")
+            # Drain unexpected data
+            conn.recv(1024)
+
+        try:
+            cmd = cmd_queue.get_nowait()
+        except queue.Empty:
+            continue
+
+        if cmd.lower() == "q":
+            return False
+
+        if cmd == "":
+            target = current_path
+        elif cmd.lower() == "demo":
+            target = None
+        else:
+            target = cmd.strip('"').strip("'")
+
+        try:
+            fb = load_fb(target)
+        except Exception as exc:
+            print(f"[!] Could not load image '{target}': {exc}")
+            print("Type an image path to send (Enter = resend current, 'demo' = padlock, 'q' = quit):")
+            continue
+
+        current_path = target
+        label = target if target else "built-in padlock demo"
+        print(f"[IMG] Sending {label} ...")
+        send_encrypted_image(conn, aes_key, fb)
+        print("[IMG TX] Done! (Enter = resend, path = new image, 'demo' = padlock, 'q' = quit)")
+
+
+def load_pubkey_from_file(path: str) -> bytes:
+    """Read a 64-byte P-256 public key (128 hex chars) from a .txt or .csv file.
+
+    Ignores blank lines and '#' comments. Supports plain hex, 'key=hex', or 'label,hex'.
+    """
+    with open(path, "r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            if "," in line:
+                line = line.split(",", 1)[1].strip()
+            elif "=" in line:
+                line = line.split("=", 1)[1].strip()
+            # Skip CSV header row if present
+            try:
+                key_bytes = bytes.fromhex(line)
+            except ValueError:
+                continue
+            if len(key_bytes) != 64:
+                raise ValueError(f"Expected 64-byte key (128 hex chars) in {path}, got {len(key_bytes)} bytes")
+            return key_bytes
+    raise ValueError(f"No valid 128-hex-char public key found in {path}")
 
 
 def main() -> None:
@@ -222,6 +325,11 @@ def main() -> None:
     parser.add_argument("--invert", action="store_true", help="Invert black/white")
     parser.add_argument("--no-dither", action="store_true", help="Use simple 128 threshold instead of dithering")
     parser.add_argument("--pin-pubkey", help="Expected 64-byte ATECC608A P-256 public key (128 hex chars)")
+    parser.add_argument(
+        "--pubkey-file",
+        default="credentials.txt",
+        help="File containing pinned 64-byte P-256 public key (default: credentials.txt)",
+    )
     args = parser.parse_args()
 
     pinned_pubkey = None
@@ -229,13 +337,24 @@ def main() -> None:
         pinned_pubkey = bytes.fromhex(args.pin_pubkey.strip())
         if len(pinned_pubkey) != 64:
             raise SystemExit("--pin-pubkey must be exactly 64 bytes (128 hex chars)")
+        print("Pinned pubkey source: --pin-pubkey")
+    elif os.path.exists(args.pubkey_file):
+        try:
+            pinned_pubkey = load_pubkey_from_file(args.pubkey_file)
+            print(f"Pinned pubkey loaded from: {args.pubkey_file}")
+        except ValueError as exc:
+            raise SystemExit(f"Invalid pubkey file: {exc}")
+    else:
+        print(f"[!] {args.pubkey_file} not found — running unpinned until you create it")
 
     if args.image:
-        image_fb = load_image_to_sh1106(args.image, invert=args.invert, dither=not args.no_dither)
-        print(f"Loaded image: {args.image} ({len(image_fb)}B SH1106 framebuffer)")
+        load_image_to_sh1106(args.image, invert=args.invert, dither=not args.no_dither)
+        print(f"Initial image: {args.image}")
     else:
-        image_fb = make_demo_framebuffer()
-        print(f"Using built-in padlock demo bitmap ({len(image_fb)}B)")
+        print("Initial image: built-in padlock demo bitmap")
+
+    cmd_queue: queue.Queue = queue.Queue()
+    threading.Thread(target=console_reader, args=(cmd_queue,), daemon=True).start()
 
     print(f"Listening on {HOST}:{PORT} ...")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
@@ -243,12 +362,21 @@ def main() -> None:
         srv.bind((HOST, PORT))
         srv.listen(1)
 
-        while True:
+        keep_running = True
+        while keep_running:
             conn, addr = srv.accept()
             with conn:
                 try:
-                    handle_client(conn, addr, image_fb, pinned_pubkey)
-                except (ConnectionError, ValueError) as exc:
+                    keep_running = handle_client(
+                        conn,
+                        addr,
+                        args.image,
+                        args.invert,
+                        not args.no_dither,
+                        pinned_pubkey,
+                        cmd_queue,
+                    )
+                except (ConnectionError, ValueError, OSError) as exc:
                     print(f"[-] Session ended: {exc}")
 
 
