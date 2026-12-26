@@ -217,6 +217,8 @@
         <itemPath>my_files/sh1106_font5x7.h</itemPath>
         <itemPath>my_files/comms.h</itemPath>
         <itemPath>my_files/crypto_hw.h</itemPath>
+        <itemPath>my_files/pc_pubkey.h</itemPath>
+        <itemPath>my_files/mqtt_simple.h</itemPath>
       </logicalFolder>
     </logicalFolder>
     <logicalFolder name="ExternalFiles"
@@ -446,6 +448,7 @@
         <itemPath>my_files/sh1106.c</itemPath>
         <itemPath>my_files/comms.c</itemPath>
         <itemPath>my_files/crypto_hw.c</itemPath>
+        <itemPath>my_files/mqtt_simple.c</itemPath>
       </logicalFolder>
       <itemPath>main_demo.c</itemPath>
       <itemPath>main.c</itemPath>

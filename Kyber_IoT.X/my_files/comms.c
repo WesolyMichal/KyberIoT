@@ -12,11 +12,40 @@ shared_networking_params_t shared_networking_params;
 static volatile Comms_State g_state = COMMS_IDLE;
 static SOCKET g_sock = -1;
 static char g_ip_str[16] = "";
+static uint16_t g_pending_port = 0;
 
 static uint8_t g_winc_rx_chunk[256];
 static uint8_t g_rx_buf[COMMS_RX_BUF_SIZE];
 static volatile uint16_t g_rx_len = 0;
 static volatile bool g_tcp_closed = false;
+
+static bool start_tcp_connect_ip(uint32_t ip_nbo, uint16_t port)
+{
+    struct sockaddr_in addr;
+
+    g_sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (g_sock < 0)
+    {
+        g_state = COMMS_ERROR;
+        return false;
+    }
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = _htons(port);
+    addr.sin_addr.s_addr = ip_nbo;
+
+    if (connect(g_sock, (struct sockaddr *)&addr, sizeof(addr)) != SOCK_ERR_NO_ERROR)
+    {
+        close(g_sock);
+        g_sock = -1;
+        g_state = COMMS_ERROR;
+        return false;
+    }
+
+    g_state = COMMS_TCP_CONNECTING;
+    return true;
+}
 
 static void wifi_cb(uint8_t msg_type, void *msg)
 {
@@ -50,6 +79,21 @@ static void wifi_cb(uint8_t msg_type, void *msg)
         default:
             break;
     }
+}
+
+static void resolve_cb(uint8 *pu8DomainName, uint32 u32ServerIP)
+{
+    (void)pu8DomainName;
+    if (g_state != COMMS_DNS_RESOLVING)
+    {
+        return;
+    }
+    if (u32ServerIP == 0)
+    {
+        g_state = COMMS_ERROR;
+        return;
+    }
+    start_tcp_connect_ip(u32ServerIP, g_pending_port);
 }
 
 static void socket_cb(SOCKET sock, uint8_t msg_type, void *msg)
@@ -139,7 +183,7 @@ bool Comms_Init(const char *ssid, const char *password)
     }
 
     socketInit();
-    registerSocketCallback(socket_cb, NULL);
+    registerSocketCallback(socket_cb, resolve_cb);
 
     ret = m2m_wifi_connect((char *)ssid,
                            (uint8_t)strlen(ssid),
@@ -173,34 +217,27 @@ const char *Comms_GetIpStr(void)
 
 bool Comms_ConnectTcp(const char *server_ip, uint16_t port)
 {
-    struct sockaddr_in addr;
-
     if (g_state != COMMS_WIFI_CONNECTED || server_ip == NULL)
     {
         return false;
     }
+    return start_tcp_connect_ip(nmi_inet_addr((char *)server_ip), port);
+}
 
-    g_sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (g_sock < 0)
+bool Comms_ConnectTcpHost(const char *hostname, uint16_t port)
+{
+    if (g_state != COMMS_WIFI_CONNECTED || hostname == NULL)
+    {
+        return false;
+    }
+
+    g_pending_port = port;
+    g_state = COMMS_DNS_RESOLVING;
+    if (gethostbyname((uint8 *)hostname) != SOCK_ERR_NO_ERROR)
     {
         g_state = COMMS_ERROR;
         return false;
     }
-
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_port = _htons(port);
-    addr.sin_addr.s_addr = nmi_inet_addr((char *)server_ip);
-
-    if (connect(g_sock, (struct sockaddr *)&addr, sizeof(addr)) != SOCK_ERR_NO_ERROR)
-    {
-        close(g_sock);
-        g_sock = -1;
-        g_state = COMMS_ERROR;
-        return false;
-    }
-
-    g_state = COMMS_TCP_CONNECTING;
     return true;
 }
 
@@ -213,7 +250,9 @@ void Comms_CloseTcp(void)
     }
     g_rx_len = 0;
     g_tcp_closed = false;
-    if (g_state == COMMS_TCP_CONNECTED || g_state == COMMS_TCP_CONNECTING)
+    if (g_state == COMMS_TCP_CONNECTED ||
+        g_state == COMMS_TCP_CONNECTING ||
+        g_state == COMMS_DNS_RESOLVING)
     {
         g_state = COMMS_WIFI_CONNECTED;
     }
@@ -247,19 +286,45 @@ bool Comms_Send(const uint8_t *data, uint16_t len)
     return true;
 }
 
+uint16_t Comms_RxAvailable(void)
+{
+    return g_rx_len;
+}
+
+uint16_t Comms_Peek(uint8_t *out, uint16_t max_len)
+{
+    uint16_t copy_len = (g_rx_len < max_len) ? g_rx_len : max_len;
+    if (copy_len > 0 && out != NULL)
+    {
+        memcpy(out, g_rx_buf, copy_len);
+    }
+    return copy_len;
+}
+
+void Comms_Consume(uint16_t n)
+{
+    if (n >= g_rx_len)
+    {
+        g_rx_len = 0;
+        return;
+    }
+    memmove(g_rx_buf, g_rx_buf + n, g_rx_len - n);
+    g_rx_len -= n;
+}
+
+bool Comms_IsClosed(void)
+{
+    return g_tcp_closed;
+}
+
 int16_t Comms_Recv(uint8_t *out, uint16_t max_len)
 {
     uint16_t copy_len;
 
     if (g_rx_len > 0)
     {
-        copy_len = (g_rx_len < max_len) ? g_rx_len : max_len;
-        memcpy(out, g_rx_buf, copy_len);
-        if (copy_len < g_rx_len)
-        {
-            memmove(g_rx_buf, g_rx_buf + copy_len, g_rx_len - copy_len);
-        }
-        g_rx_len -= copy_len;
+        copy_len = Comms_Peek(out, max_len);
+        Comms_Consume(copy_len);
         return (int16_t)copy_len;
     }
 
@@ -322,11 +387,6 @@ int8_t Comms_RecvFrame(uint8_t *msg_type,
         memcpy(payload, &g_rx_buf[3], frame_len);
     }
 
-    if (total_len < g_rx_len)
-    {
-        memmove(g_rx_buf, g_rx_buf + total_len, g_rx_len - total_len);
-    }
-    g_rx_len -= total_len;
-
+    Comms_Consume(total_len);
     return 1;
 }

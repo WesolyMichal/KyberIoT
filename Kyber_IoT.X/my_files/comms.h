@@ -26,6 +26,7 @@ typedef enum {
     COMMS_IDLE = 0,
     COMMS_WIFI_CONNECTING,
     COMMS_WIFI_CONNECTED,   /* Associated + DHCP IP acquired */
+    COMMS_DNS_RESOLVING,    /* Resolving hostname via WINC1500 DNS */
     COMMS_TCP_CONNECTING,
     COMMS_TCP_CONNECTED,
     COMMS_ERROR
@@ -54,10 +55,16 @@ Comms_State Comms_GetState(void);
 const char *Comms_GetIpStr(void);
 
 /**
- * @brief Start a non-blocking TCP connection to the PC server.
+ * @brief Start a non-blocking TCP connection to a dotted-quad IPv4 server.
  *        Requires Comms_GetState() == COMMS_WIFI_CONNECTED.
  */
 bool Comms_ConnectTcp(const char *server_ip, uint16_t port);
+
+/**
+ * @brief Resolve a hostname via DNS (or parse IPv4) and connect over TCP.
+ *        Requires Comms_GetState() == COMMS_WIFI_CONNECTED.
+ */
+bool Comms_ConnectTcpHost(const char *hostname, uint16_t port);
 
 /**
  * @brief Close the active TCP socket (if open) and return to COMMS_WIFI_CONNECTED.
@@ -74,6 +81,26 @@ bool Comms_Send(const uint8_t *data, uint16_t len);
  * @return >0 bytes copied into out, 0 if no data yet, -1 on disconnect/error.
  */
 int16_t Comms_Recv(uint8_t *out, uint16_t max_len);
+
+/**
+ * @brief Number of unread bytes currently buffered in the RX queue.
+ */
+uint16_t Comms_RxAvailable(void);
+
+/**
+ * @brief Copy up to max_len unread bytes from the RX buffer without removing them.
+ */
+uint16_t Comms_Peek(uint8_t *out, uint16_t max_len);
+
+/**
+ * @brief Discard n bytes from the front of the RX buffer.
+ */
+void Comms_Consume(uint16_t n);
+
+/**
+ * @brief True if the remote peer closed the TCP socket.
+ */
+bool Comms_IsClosed(void);
 
 /**
  * @brief Send a framed packet: [1B type][2B little-endian len][payload].

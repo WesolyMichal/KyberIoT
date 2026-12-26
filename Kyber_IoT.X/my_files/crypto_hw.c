@@ -202,6 +202,42 @@ ATCA_STATUS CryptoHW_Sha256(const uint8_t *msg, uint16_t len, uint8_t digest32[3
     return atcab_sha(len, msg, digest32);
 }
 
+ATCA_STATUS CryptoHW_Sha256Pair(const uint8_t *a, uint16_t a_len,
+                                const uint8_t *b, uint16_t b_len,
+                                uint8_t digest32[32])
+{
+    atca_sha256_ctx_t ctx;
+    ATCA_STATUS status;
+
+    if (digest32 == NULL || (a == NULL && a_len > 0) || (b == NULL && b_len > 0))
+    {
+        return ATCA_BAD_PARAM;
+    }
+
+    status = atcab_hw_sha2_256_init(&ctx);
+    if (status != ATCA_SUCCESS)
+    {
+        return status;
+    }
+    if (a_len > 0)
+    {
+        status = atcab_hw_sha2_256_update(&ctx, a, a_len);
+        if (status != ATCA_SUCCESS)
+        {
+            return status;
+        }
+    }
+    if (b_len > 0)
+    {
+        status = atcab_hw_sha2_256_update(&ctx, b, b_len);
+        if (status != ATCA_SUCCESS)
+        {
+            return status;
+        }
+    }
+    return atcab_hw_sha2_256_finish(&ctx, digest32);
+}
+
 ATCA_STATUS CryptoHW_SignDigest(const uint8_t digest32[32], uint8_t sig64[64])
 {
     if (digest32 == NULL || sig64 == NULL)

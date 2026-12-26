@@ -72,6 +72,14 @@ ATCA_STATUS CryptoHW_GetPublicKey(uint8_t pubkey64[64]);
 ATCA_STATUS CryptoHW_Sha256(const uint8_t *msg, uint16_t len, uint8_t digest32[32]);
 
 /**
+ * @brief Compute SHA-256(a || b) using the ATECC608A streaming SHA engine.
+ *        Avoids allocating a combined buffer in MCU RAM.
+ */
+ATCA_STATUS CryptoHW_Sha256Pair(const uint8_t *a, uint16_t a_len,
+                                const uint8_t *b, uint16_t b_len,
+                                uint8_t digest32[32]);
+
+/**
  * @brief ECDSA P-256 sign a 32-byte digest with ATECC608A slot 0 private key.
  *        Outputs raw 64-byte signature (r || s, big-endian).
  */
