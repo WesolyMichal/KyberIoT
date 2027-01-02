@@ -57,7 +57,7 @@ extern "C" {
  * (garbage column at one edge), change this to 0.
  */
 #ifndef SH1106_COLUMN_OFFSET
-#define SH1106_COLUMN_OFFSET        2
+#define SH1106_COLUMN_OFFSET        0
 #endif
 
 /**
